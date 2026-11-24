@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- The README and security policy said every release file has an attestation and that the shell installer always checks its download. Only the archives of binaries and their `.sha256` files are attested, and the installer skips its check where `sha256sum` is missing. Releases from 0.1.1 on are affected.
+
 ### Security
 
 - Updated dependencies with published security advisories: `curve25519-dalek` (RUSTSEC-2026-0620), `p521` (RUSTSEC-2026-0662) and `zbus` (RUSTSEC-2026-0724). The first also needed gotatun 0.11, the WireGuard library, which also now makes a best effort to wipe preshared keys from memory.
