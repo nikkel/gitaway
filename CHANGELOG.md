@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+
+- The SSH home check no longer offers the Diffie-Hellman groups 15 to 18, following russh 0.67. Only a server that allows nothing else is affected: gitaway would treat it as "away". OpenSSH's default settings are fine.
+
 ### Fixed
 
 - The README and security policy said every release file has an attestation and that the shell installer always checks its download. Only the archives of binaries and their `.sha256` files are attested, and the installer skips its check where `sha256sum` is missing. Releases from 0.1.1 on are affected.
