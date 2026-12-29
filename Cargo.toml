@@ -21,7 +21,9 @@ getrandom = "0.4"
 gotatun = { version = "0.11.0", default-features = false, features = ["device", "ring"] }
 ipnetwork = "0.21.1"
 keyring = "4.2"
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+# Without its default features russh supports little beyond Ed25519 keys, so
+# name what home servers may need: a missing one makes them look like "away".
+russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-mlkem", "key-ecdsa", "key-rsa"] }
 serde = { version = "1.0.229", features = ["derive"] }
 smoltcp = { version = "0.14", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "async"] }
 tempfile = "3.27.0"

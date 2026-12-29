@@ -21,7 +21,7 @@
 //! # Security notes
 //!
 //! - russh verifies the server's signature *before* it calls
-//!   [`russh::client::Handler::check_server_key`] (checked in the 0.65.1
+//!   [`russh::client::Handler::check_server_key`] (checked in the 0.67.1
 //!   source, and stated in its docs). A key only reaches us once its holder
 //!   has proved it owns it.
 //! - The client offers only the pinned key's type, so a server with several
@@ -279,18 +279,17 @@ fn client_config(offered: Vec<Algorithm>) -> Arc<client::Config> {
         host_key_certificates: Cow::Borrowed(&[]),
         ..Preferred::DEFAULT
     };
-    Arc::new(client::Config {
-        client_id: SshId::Standard(Cow::Borrowed(concat!(
-            "SSH-2.0-gitaway_",
-            env!("CARGO_PKG_VERSION_MAJOR"),
-            ".",
-            env!("CARGO_PKG_VERSION_MINOR"),
-            ".",
-            env!("CARGO_PKG_VERSION_PATCH"),
-        ))),
-        preferred,
-        ..client::Config::default()
-    })
+    let mut config = client::Config::default();
+    config.client_id = SshId::Standard(Cow::Borrowed(concat!(
+        "SSH-2.0-gitaway_",
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        ".",
+        env!("CARGO_PKG_VERSION_MINOR"),
+        ".",
+        env!("CARGO_PKG_VERSION_PATCH"),
+    )));
+    config.preferred = preferred;
+    Arc::new(config)
 }
 
 /// The SSH signature algorithms to offer for a host key of this type. RSA
@@ -379,12 +378,17 @@ mod tests {
 
     /// An SSH server on 127.0.0.1 with the given host keys. Returns its port.
     async fn ssh_server(keys: Vec<PrivateKey>) -> u16 {
+        ssh_server_offering(keys, Preferred::DEFAULT).await
+    }
+
+    /// The same, supporting only the `preferred` algorithms.
+    async fn ssh_server_offering(keys: Vec<PrivateKey>, preferred: Preferred) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let config = Arc::new(russh::server::Config {
-            keys,
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = keys;
+        config.preferred = preferred;
+        let config = Arc::new(config);
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let config = Arc::clone(&config);
@@ -415,6 +419,43 @@ mod tests {
             }
         });
         port
+    }
+
+    /// russh builds most algorithms only on request (Cargo features), and a
+    /// home server that shares none with gitaway would always look like
+    /// "away". Servers set up to allow a single one must still verify.
+    #[test]
+    fn servers_limited_to_one_common_algorithm_are_recognised() {
+        use russh::{cipher, kex};
+        let only_kex = |name| Preferred {
+            kex: Cow::Owned(vec![name]),
+            ..Preferred::DEFAULT
+        };
+        let only_cipher = |name| Preferred {
+            cipher: Cow::Owned(vec![name]),
+            ..Preferred::DEFAULT
+        };
+        let servers = [
+            ("mlkem768x25519", only_kex(kex::MLKEM768X25519_SHA256)),
+            ("curve25519", only_kex(kex::CURVE25519)),
+            ("dh group 14", only_kex(kex::DH_G14_SHA256)),
+            ("chacha20-poly1305", only_cipher(cipher::CHACHA20_POLY1305)),
+            ("aes256-gcm", only_cipher(cipher::AES_256_GCM)),
+            ("aes256-ctr", only_cipher(cipher::AES_256_CTR)),
+            ("aes128-ctr", only_cipher(cipher::AES_128_CTR)),
+        ];
+        let timeouts = Timeouts {
+            connect: Duration::from_millis(500),
+            exchange: Duration::from_secs(5),
+        };
+        runtime().block_on(async {
+            for (name, preferred) in servers {
+                let key = ed25519(1);
+                let port = ssh_server_offering(vec![key.clone()], preferred).await;
+                let verdict = verify(&home(port, &key), timeouts).await;
+                assert_eq!(verdict, Verdict::Home, "{name}");
+            }
+        });
     }
 
     #[test]
@@ -695,10 +736,9 @@ mod openssh_tests {
     async fn multi_key_server(keys: &[(russh::keys::PrivateKey, String)]) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let config = Arc::new(russh::server::Config {
-            keys: keys.iter().map(|(private, _)| private.clone()).collect(),
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = keys.iter().map(|(private, _)| private.clone()).collect();
+        let config = Arc::new(config);
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let config = Arc::clone(&config);

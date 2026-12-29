@@ -28,10 +28,9 @@ pub fn ssh_server(seed: u8) -> (u16, String) {
         runtime.block_on(async move {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().port()).unwrap();
-            let config = Arc::new(russh::server::Config {
-                keys: vec![key],
-                ..Default::default()
-            });
+            let mut config = russh::server::Config::default();
+            config.keys = vec![key];
+            let config = Arc::new(config);
             while let Ok((socket, _)) = listener.accept().await {
                 let config = Arc::clone(&config);
                 tokio::spawn(async move {
