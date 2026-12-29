@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Security
+
+- Updated dependencies with published security advisories: `curve25519-dalek` (RUSTSEC-2026-0620), `p521` (RUSTSEC-2026-0662) and `zbus` (RUSTSEC-2026-0724). The first also needed gotatun 0.11, the WireGuard library, which also now makes a best effort to wipe preshared keys from memory.
+
 ## [0.3.0-rc.1] - 2026-11-24
 
 A release candidate for 0.3.0, to test the signed macOS binaries before the real release. It isn't published to crates.io, so `cargo install` never picks it up. Changes since 0.2.0:

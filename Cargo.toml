@@ -18,7 +18,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = "4.6.11"
 dialoguer = { version = "0.12.0", default-features = false, features = ["password"] }
 getrandom = "0.4"
-gotatun = { version = "0.10.2", default-features = false, features = ["device", "ring"] }
+gotatun = { version = "0.11.0", default-features = false, features = ["device", "ring"] }
 ipnetwork = "0.21.1"
 keyring = "4.2"
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
