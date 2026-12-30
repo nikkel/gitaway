@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on 
 
 - The SSH home check no longer offers the Diffie-Hellman groups 15 to 18, following russh 0.67. Only a server that allows nothing else is affected: gitaway would treat it as "away". OpenSSH's default settings are fine.
 - When the tunnel fails, `gitaway check` tries the home check once more, in case the network was still settling (just after switching Wi-Fi, say). If that fails too, the error also says why you weren't recognised as home.
+- When the home server closes the connection during the home check, `gitaway check` says so and names the likely cause: OpenSSH 9.8 and later block an address for a short time after many quick connections without a login. The README explains how to exempt your home network.
 
 ### Fixed
 

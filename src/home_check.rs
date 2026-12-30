@@ -100,6 +100,10 @@ pub enum AwayReason {
     /// Something answered, but the key exchange didn't finish in time.
     #[error("the SSH key exchange didn't finish within {} ms", .0.as_millis())]
     ExchangeTimeout(Duration),
+    /// Something answered, but closed the connection before proving a key.
+    /// OpenSSH does this to an address it's blocking.
+    #[error("the server closed the connection before proving its host key")]
+    Dropped,
     /// Something answered, but not with a valid SSH key exchange (including
     /// a bad signature).
     #[error("the SSH key exchange failed: {0}")]
@@ -171,6 +175,7 @@ pub async fn verify(home: &Home, timeouts: Timeouts) -> Verdict {
         }),
         Exchange::Certificate => Verdict::Away(AwayReason::Certificate),
         Exchange::TimedOut => Verdict::Away(AwayReason::ExchangeTimeout(timeouts.exchange)),
+        Exchange::Dropped => Verdict::Away(AwayReason::Dropped),
         Exchange::Failed(reason) => Verdict::Away(AwayReason::Handshake(reason)),
     }
 }
@@ -210,6 +215,9 @@ where
         Exchange::Key(key) => Ok(HostKey::from(key)),
         Exchange::Certificate => Err(CaptureError::Certificate),
         Exchange::TimedOut => Err(CaptureError::Timeout(timeout)),
+        Exchange::Dropped => Err(CaptureError::Handshake(
+            "the server closed the connection".to_owned(),
+        )),
         Exchange::Failed(reason) => Err(CaptureError::Handshake(reason)),
     }
 }
@@ -242,6 +250,8 @@ enum Exchange {
     Key(russh::keys::PublicKey),
     Certificate,
     TimedOut,
+    /// The server closed the connection.
+    Dropped,
     Failed(String),
 }
 
@@ -265,8 +275,25 @@ where
         // whenever a key was seen. What was seen decides.
         (Ok(_), Some(Seen::Key(key))) => Exchange::Key(key),
         (Ok(_), Some(Seen::Certificate)) => Exchange::Certificate,
+        (Ok(Err(e)), None) if closed_by_server(&e) => Exchange::Dropped,
         (Ok(Err(e)), None) => Exchange::Failed(e.to_string()),
         (Ok(Ok(_)), None) => Exchange::Failed("the server's key was never checked".to_owned()),
+    }
+}
+
+/// Whether `error` means the server hung up. Depending on timing, that shows
+/// as an orderly close or as a reset.
+fn closed_by_server(error: &russh::Error) -> bool {
+    match error {
+        russh::Error::Disconnect => true,
+        russh::Error::IO(e) => matches!(
+            e.kind(),
+            io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
     }
 }
 
@@ -605,13 +632,25 @@ mod tests {
         });
     }
 
+    /// OpenSSH refuses a blocked address with a line of text instead of its
+    /// SSH version. Any other server that hangs up looks the same.
     #[test]
-    fn a_server_that_is_not_ssh_is_away() {
+    fn a_server_that_hangs_up_is_away_and_told_apart_from_a_failed_exchange() {
         runtime().block_on(async {
             let port = tcp_server(|mut socket| async move {
-                let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+                let _ = socket.write_all(b"Not allowed at this time\r\n").await;
             })
             .await;
+            assert_eq!(
+                verify(&home(port, &ed25519(1)), fast()).await,
+                Verdict::Away(AwayReason::Dropped)
+            );
+
+            let no_common_cipher = Preferred {
+                cipher: Cow::Owned(vec![russh::cipher::NONE]),
+                ..Preferred::DEFAULT
+            };
+            let port = ssh_server_offering(vec![ed25519(1)], no_common_cipher).await;
             let verdict = verify(&home(port, &ed25519(1)), fast()).await;
             assert!(
                 matches!(verdict, Verdict::Away(AwayReason::Handshake(_))),

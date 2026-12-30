@@ -100,13 +100,38 @@ async fn home_after_all(
             report_at_home(name, home);
             Ok(0)
         }
-        Verdict::Away(reason) => Err(Error::msg(format!(
-            "{tunnel_error}\nThe tunnel was used because the home check of {} didn't pass: \
-             {reason}. If you're on the home network, that's the problem to look at. The tunnel \
-             often can't work from there, because many routers can't reach their own public \
-             address.",
+        Verdict::Away(reason) => {
+            let advice = blocking_advice(&reason, home)
+                .map(|advice| format!("\n{advice}"))
+                .unwrap_or_default();
+            Err(Error::msg(format!(
+                "{tunnel_error}\nThe tunnel was used because the home check of {} didn't pass: \
+                 {reason}. If you're on the home network, that's the problem to look at. The \
+                 tunnel often can't work from there, because many routers can't reach their own \
+                 public address.{advice}",
+                home.ssh
+            )))
+        }
+    }
+}
+
+/// What on the home server may be blocking this device, if a home check that
+/// failed for `reason` could mean that.
+fn blocking_advice(reason: &AwayReason, home: &Home) -> Option<String> {
+    match reason {
+        AwayReason::ConnectTimeout(_) | AwayReason::Unreachable(_) => Some(format!(
+            "A firewall or security tool on the server (such as fail2ban, CrowdSec or a NAS's \
+             login protection) may be blocking this device at {}: allow your home network in it.",
             home.ssh
-        ))),
+        )),
+        AwayReason::Dropped => Some(
+            "The server may be blocking this device for a short time: OpenSSH 9.8 and later do \
+             that after many quick connections without a login, and every home check is one. \
+             Allow your home network with `PerSourcePenaltyExemptList` in the server's \
+             sshd_config."
+                .to_owned(),
+        ),
+        _ => None,
     }
 }
 
@@ -202,16 +227,8 @@ async fn report_home_check(home: &Home) {
         }
         Verdict::Away(reason) => {
             println!("Home check: away from home ({reason}), so commands use the tunnel.");
-            if matches!(
-                reason,
-                AwayReason::ConnectTimeout(_) | AwayReason::Unreachable(_)
-            ) {
-                println!(
-                    "  Actually home? Then a firewall or security tool on the server (such as \
-                     fail2ban, CrowdSec or a NAS's login protection) may be blocking this device \
-                     at {}: allow your home network in it.",
-                    home.ssh
-                );
+            if let Some(advice) = blocking_advice(&reason, home) {
+                println!("  Actually home? {advice}");
             }
         }
     }

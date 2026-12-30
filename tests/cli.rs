@@ -1621,8 +1621,36 @@ mod away {
             .code(1)
             .stderr(
                 predicate::str::contains("different host key")
-                    .and(predicate::str::contains(format!("127.0.0.1:{port}"))),
+                    .and(predicate::str::contains(format!("127.0.0.1:{port}")))
+                    .and(predicate::str::contains("PerSourcePenaltyExemptList").not()),
             );
+    }
+
+    /// Refuses every connection the way OpenSSH does while it's blocking an
+    /// address. Returns its port.
+    fn blocking_ssh_server() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let _ = std::io::Write::write_all(
+                    &mut client.unwrap(),
+                    b"Not allowed at this time\r\n",
+                );
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn check_names_the_openssh_setting_when_the_home_server_hangs_up() {
+        let env = Env::new();
+        profile_with_nothing_behind_the_tunnel(&env, blocking_ssh_server(), HOST_KEY);
+        env.gitaway()
+            .args(["check", "home"])
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("PerSourcePenaltyExemptList"));
     }
 
     #[test]
