@@ -4,8 +4,17 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Adds shell completions, signed and notarized macOS binaries, and clearer answers from `gitaway check`. Changes since 0.2.0:
+
+### Added
+
+- `gitaway completions <shell>` prints a completion script for gitaway's own commands and options, for bash, zsh, fish, PowerShell and elvish. See the README for where each shell looks for it.
+
 ### Changed
 
+- `completions` is now one of gitaway's own commands, so it takes precedence over a git alias with the same name, as `setup`, `profile` and the others do.
 - The SSH home check no longer offers the Diffie-Hellman groups 15 to 18, following russh 0.67. Only a server that allows nothing else is affected: gitaway would treat it as "away". OpenSSH's default settings are fine.
 - When the tunnel fails, `gitaway check` tries the home check once more, in case the network was still settling (just after switching Wi-Fi, say). If that fails too, the error also says why you weren't recognised as home.
 - When the home server closes the connection during the home check, `gitaway check` says so and names the likely cause: OpenSSH 9.8 and later block an address for a short time after many quick connections without a login. The README explains how to exempt your home network.
@@ -16,19 +25,12 @@ All notable changes to this project are documented here. The format is based on 
 
 ### Security
 
+- macOS release binaries are signed with an Apple Developer ID certificate and notarized by Apple. macOS should no longer block one downloaded in a browser, and should stop asking for your Keychain password after each update once you've chosen **Always Allow** for a signed version.
 - Updated dependencies with published security advisories: `curve25519-dalek` (RUSTSEC-2026-0620), `p521` (RUSTSEC-2026-0662) and `zbus` (RUSTSEC-2026-0724). The first also needed gotatun 0.11, the WireGuard library, which also now makes a best effort to wipe preshared keys from memory.
 
 ## [0.3.0-rc.1] - 2026-11-24
 
-A release candidate for 0.3.0, to test the signed macOS binaries before the real release. It isn't published to crates.io, so `cargo install` never picks it up. Changes since 0.2.0:
-
-### Added
-
-- `gitaway completions <shell>` prints a completion script for gitaway's own commands and options, for bash, zsh, fish, PowerShell and elvish. See the README for where each shell looks for it.
-
-### Security
-
-- macOS release binaries are signed with an Apple Developer ID certificate and notarized by Apple. macOS should no longer block one downloaded in a browser, and should stop asking for your Keychain password after each update once you've chosen **Always Allow** for a signed version.
+A GitHub pre-release to test the signed macOS binaries. It wasn't published to crates.io. Its changes are listed under 0.3.0.
 
 ## [0.2.0] - 2026-11-15
 
@@ -115,7 +117,8 @@ A pre-release for testing. It isn't installed unless asked for by version, and i
 - Documentation: a README with a quick start and security model, a configuration reference and an architecture guide.
 - Project scaffolding: crate layout, CI (format, lint, test, MSRV and secret scan), contributing guide and security policy.
 
-[Unreleased]: https://github.com/nikkel/gitaway/compare/v0.3.0-rc.1...HEAD
+[Unreleased]: https://github.com/nikkel/gitaway/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/nikkel/gitaway/compare/v0.2.0...v0.3.0
 [0.3.0-rc.1]: https://github.com/nikkel/gitaway/compare/v0.2.0...v0.3.0-rc.1
 [0.2.0]: https://github.com/nikkel/gitaway/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/nikkel/gitaway/compare/v0.1.0...v0.1.1
