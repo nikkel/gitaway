@@ -18,6 +18,10 @@
 //! back in, which many routers don't do ("hairpin NAT"), and it wouldn't
 //! show how the tunnel behaves away anyway.
 //!
+//! If the tunnel fails, the home check runs once more, in case the network
+//! was still settling. The error says why home wasn't recognised as well as
+//! what went wrong with the tunnel.
+//!
 //! Capturing through the tunnel needs no trust on first use: WireGuard has
 //! already proved the far end is the profile's server, whatever network
 //! this device is on. `ssh-keyscan` on a LAN has no such guarantee.
@@ -63,34 +67,59 @@ pub fn run(store: &Store, name: &ProfileName, yes: bool) -> Result<i32, Error> {
 
     // At home the device key isn't needed, so the keychain isn't touched.
     if home_check::check(&home)? == Verdict::Home {
-        println!(
-            "Home check: you're home, and {} proved the pinned host key directly, so \
-             commands connect to it directly.\n\
-             Tunnel: not tested at home. From inside the home network it would need your \
-             router to reach its own public address, which many can't (no \"hairpin NAT\"). \
-             Run `gitaway check {name}` on another network to test it.",
-            home.ssh
-        );
+        report_at_home(name, &home);
         return Ok(0);
     }
 
     let (_lock, source) = tunnel_access::for_command(store, name, &profile)?;
     let runtime = away::runtime()?;
     let result = runtime.block_on(async {
-        let seen = capture_through_tunnel(name, &profile, &home, target, source)
-            .await
-            .map_err(|error| {
-                Error::msg(format!(
-                    "{error}\nIf you're on the home network, your router may not be able to reach \
-                     its own public address, so the tunnel can only be tested from another network."
-                ))
-            })?;
+        let seen = match capture_through_tunnel(name, &profile, &home, target, source).await {
+            Ok(seen) => seen,
+            Err(error) => return home_after_all(name, &home, error).await,
+        };
         let (home, ok) = settle_key(store, name, home, seen, yes)?;
         report_home_check(&home).await;
         Ok(if ok { 0 } else { 1 })
     });
     runtime.shutdown_timeout(away::SHUTDOWN_GRACE);
     result
+}
+
+/// Checks for home once more after the tunnel failed with `tunnel_error`: a
+/// network that was still settling may have hidden the home server the first
+/// time. If it's still not home, the error gives both reasons, because at
+/// home the tunnel's alone points at the wrong problem.
+async fn home_after_all(
+    name: &ProfileName,
+    home: &Home,
+    tunnel_error: Error,
+) -> Result<i32, Error> {
+    match home_check::verify(home, Timeouts::default()).await {
+        Verdict::Home => {
+            report_at_home(name, home);
+            Ok(0)
+        }
+        Verdict::Away(reason) => Err(Error::msg(format!(
+            "{tunnel_error}\nThe tunnel was used because the home check of {} didn't pass: \
+             {reason}. If you're on the home network, that's the problem to look at. The tunnel \
+             often can't work from there, because many routers can't reach their own public \
+             address.",
+            home.ssh
+        ))),
+    }
+}
+
+/// Says that the home check passed, and why the tunnel wasn't tested.
+fn report_at_home(name: &ProfileName, home: &Home) {
+    println!(
+        "Home check: you're home, and {} proved the pinned host key directly, so \
+         commands connect to it directly.\n\
+         Tunnel: not tested at home. From inside the home network it would need your \
+         router to reach its own public address, which many can't (no \"hairpin NAT\"). \
+         Run `gitaway check {name}` on another network to test it.",
+        home.ssh
+    );
 }
 
 /// Opens the tunnel, reaches the home server at `target` through it, and

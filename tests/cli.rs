@@ -1571,6 +1571,72 @@ mod away {
             );
     }
 
+    /// A profile `home` whose SSH server is at 127.0.0.1:`port`, and whose
+    /// tunnel opens but has no SSH server at the other end.
+    fn profile_with_nothing_behind_the_tunnel(env: &Env, port: u16, host_key: &str) {
+        let home_ssh = format!("127.0.0.1:{port}");
+        tunnel_profile(
+            env,
+            &[
+                "--home-ssh",
+                &home_ssh,
+                "--host-key",
+                host_key,
+                "--host",
+                "127.0.0.1=10.0.0.1",
+            ],
+            &[],
+        );
+    }
+
+    /// Passes connections on to `target`, except the first, which it accepts
+    /// and leaves unanswered, like a network that's still settling. Returns
+    /// its port.
+    fn silent_at_first(target: u16) -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let _unanswered = listener.accept().unwrap();
+            for client in listener.incoming() {
+                let mut from_client = client.unwrap();
+                let mut from_server = std::net::TcpStream::connect(("127.0.0.1", target)).unwrap();
+                let mut to_client = from_client.try_clone().unwrap();
+                let mut to_server = from_server.try_clone().unwrap();
+                std::thread::spawn(move || std::io::copy(&mut from_client, &mut to_server));
+                std::thread::spawn(move || std::io::copy(&mut from_server, &mut to_client));
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn check_says_why_home_was_not_recognised_when_the_tunnel_fails_too() {
+        let env = Env::new();
+        // Another machine answers at the home address, with a different key.
+        let (port, _) = ssh_server(15);
+        profile_with_nothing_behind_the_tunnel(&env, port, HOST_KEY);
+        env.gitaway()
+            .args(["check", "home"])
+            .assert()
+            .code(1)
+            .stderr(
+                predicate::str::contains("different host key")
+                    .and(predicate::str::contains(format!("127.0.0.1:{port}"))),
+            );
+    }
+
+    #[test]
+    fn check_recognises_a_home_server_that_was_slow_the_first_time() {
+        let env = Env::new();
+        let (server, host_key) = ssh_server(16);
+        profile_with_nothing_behind_the_tunnel(&env, silent_at_first(server), &host_key);
+        env.gitaway()
+            .args(["check", "home"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("you're home"));
+    }
+
     #[test]
     fn check_needs_to_know_where_home_is_through_the_tunnel() {
         let env = Env::new();
